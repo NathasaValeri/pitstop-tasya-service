@@ -1,1456 +1,497 @@
 <!DOCTYPE html>
-<html lang="id" class="h-full">
+<html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistem Booking Servis Kendaraan - PitStop Tasya service</title>
+    <title>PitStop Tasya Service - Booking Servis Kendaraan</title>
     <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Font Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- FontAwesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen flex flex-col justify-between">
+
+    <!-- Container Utama -->
+    <div id="app" class="flex-grow flex flex-col">
+        <!-- Konten dirender secara dinamis via JavaScript -->
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-slate-800 border-t border-slate-700 py-4 px-4 text-center text-xs text-slate-400">
+        &copy; 2026 PitStop Tasya Service. All rights reserved. | Sistem Booking Servis Kendaraan Profesional
+    </footer>
+
+    <!-- JavaScript Aplikasi -->
     <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                    }
+        // --- State Management ---
+        let currentUser = JSON.parse(localStorage.getItem('pitstop_current_user')) || null;
+        let users = JSON.parse(localStorage.getItem('pitstop_users')) || [
+            { id: 1, name: 'Admin Bengkel', email: 'admin@pitstop.com', password: 'admin', role: 'admin' },
+            { id: 2, name: 'Tasya (Pelanggan)', email: 'tasya@gmail.com', password: '123', role: 'customer' }
+        ];
+        let bookings = JSON.parse(localStorage.getItem('pitstop_bookings')) || [
+            { id: 'B001', customerName: 'Tasya (Pelanggan)', customerEmail: 'tasya@gmail.com', vehicle: 'Honda Beat - B 1234 XYZ', serviceType: 'Servis Ringan & Ganti Oli', date: '2026-10-02', time: '10:00', paymentMethod: 'QRIS', status: 'Menunggu Konfirmasi', createdAt: '2026-09-30', estimatedCost: 'Rp 150.000', nextServiceDate: '2027-01-02', complaint: 'Ganti oli rutin & cek tekanan ban' }
+        ];
+
+        // --- Fitur 1: Estimasi Biaya & Prediksi Jadwal Servis Berikutnya ---
+        const serviceEstimates = {
+            'Servis Ringan & Ganti Oli': { cost: 'Rp 150.000', months: 3 },
+            'Servis Berat / Turun Mesin': { cost: 'Rp 850.000', months: 6 },
+            'Tune Up & Cek Kelistrikan': { cost: 'Rp 220.000', months: 3 },
+            'Ganti Kampas Rem & Ban': { cost: 'Rp 300.000', months: 4 }
+        };
+
+        function getServiceEstimation(serviceType, dateStr) {
+            const info = serviceEstimates[serviceType] || { cost: 'Rp 150.000', months: 3 };
+            let nextDate = '-';
+            if (dateStr) {
+                const d = new Date(dateStr + 'T00:00:00');
+                if (!isNaN(d.getTime())) {
+                    d.setMonth(d.getMonth() + info.months);
+                    nextDate = d.toISOString().split('T')[0];
                 }
             }
+            return { cost: info.cost, nextDate, months: info.months };
         }
-    </script>
-    <style>
-        body { font-family: 'Inter', sans-serif; }
-        .fade-in { animation: fadeIn 0.3s ease-in-out forwards; }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(6px); }
-            to { opacity: 1; transform: translateY(0); }
+
+        function updateBookingPreview() {
+            const serviceEl = document.getElementById('bService');
+            const dateEl = document.getElementById('bDate');
+            const previewEl = document.getElementById('bookingEstimatePreview');
+            if (!serviceEl || !previewEl) return;
+
+            const est = getServiceEstimation(serviceEl.value, dateEl ? dateEl.value : '');
+            previewEl.innerHTML = `
+                <div class="flex flex-col sm:flex-row sm:justify-between gap-1 text-xs">
+                    <span class="text-slate-300">Estimasi Biaya: <strong class="text-emerald-400">${est.cost}</strong></span>
+                    <span class="text-slate-300">Saran Servis Berikutnya: <strong class="text-blue-400">${est.nextDate !== '-' ? est.nextDate : `+${est.months} bulan dari tanggal servis`}</strong></span>
+                </div>
+            `;
         }
-    </style>
-</head>
-<body class="bg-slate-50 text-slate-800 h-full flex flex-col antialiased">
 
-    <div id="app" class="min-h-screen flex flex-col">
+        // --- Fitur 2: Pengecekan Cepat Gejala Kendaraan (Quick Symptom Checker) ---
+        const symptomRecommendations = {
+            'oli': {
+                service: 'Servis Ringan & Ganti Oli',
+                note: 'Ganti oli mesin rutin & pemeriksaan filter udara.'
+            },
+            'rem': {
+                service: 'Ganti Kampas Rem & Ban',
+                note: 'Rem berbunyi/kurang pakem, cek ketebalan kampas & tekanan ban.'
+            },
+            'kelistrikan': {
+                service: 'Tune Up & Cek Kelistrikan',
+                note: 'Tarikan terasa berat / starter lemah, cek busi, aki, dan injeksi.'
+            },
+            'mesin': {
+                service: 'Servis Berat / Turun Mesin',
+                note: 'Suara mesin kasar / berasap, perlu pemeriksaan komponen mesin menyeluruh.'
+            }
+        };
 
-        <!-- NAVBAR -->
-        <header class="bg-slate-900 text-white shadow-md sticky top-0 z-50">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-                <div class="flex items-center space-x-3 cursor-pointer" onclick="switchView('dashboard'); toggleMobileMenu(false);">
-                    <div class="bg-blue-600 p-2 rounded-xl text-white font-bold text-xl shadow-lg shadow-blue-600/30">
-                        <i class="fa-solid fa-wrench"></i>
-                    </div>
-                    <div>
-                        <span class="font-bold text-base sm:text-lg tracking-wide block leading-tight">PitStop Tasya service</span>
-                        <span class="text-[11px] sm:text-xs block text-slate-400">Sistem Booking & Pembayaran Terpadu</span>
-                    </div>
-                </div>
+        function applySymptomRecommendation(key) {
+            const rec = symptomRecommendations[key];
+            const serviceEl = document.getElementById('bService');
+            const complaintEl = document.getElementById('bComplaint');
+            if (!rec || !serviceEl) return;
 
-                <!-- Desktop Nav Links -->
-                <div id="nav-menu" class="hidden md:flex items-center space-x-6 text-sm font-medium">
-                    <button onclick="switchView('dashboard')" class="nav-link hover:text-blue-400 transition" data-target="dashboard">Dashboard</button>
-                    <button onclick="switchView('booking')" class="nav-link hover:text-blue-400 transition" data-target="booking">Booking Servis</button>
-                    <button onclick="switchView('reports')" class="nav-link hover:text-blue-400 transition" data-target="reports">Laporan Servis</button>
-                    <button onclick="switchView('profile')" class="nav-link hover:text-blue-400 transition" data-target="profile">Profil / Kendaraan</button>
-                </div>
+            serviceEl.value = rec.service;
+            if (complaintEl) {
+                complaintEl.value = rec.note;
+            }
+            updateBookingPreview();
+        }
 
-                <div class="flex items-center space-x-2 sm:space-x-3">
-                    <!-- Mobile Hamburger Button -->
-                    <button id="mobile-menu-btn" onclick="toggleMobileMenu()" class="hidden md:hidden p-2 rounded-xl hover:bg-slate-800 text-slate-300 transition" aria-label="Buka Menu Navigasi">
-                        <i class="fa-solid fa-bars text-lg"></i>
-                    </button>
+        function saveData() {
+            localStorage.setItem('pitstop_users', JSON.stringify(users));
+            localStorage.setItem('pitstop_bookings', JSON.stringify(bookings));
+            localStorage.setItem('pitstop_current_user', JSON.stringify(currentUser));
+        }
 
-                    <button id="notification-btn" onclick="toggleNotificationModal()" class="relative p-2 rounded-full hover:bg-slate-800 text-slate-300 transition" aria-label="Notifikasi">
-                        <i class="fa-regular fa-bell text-lg"></i>
-                        <span id="notif-badge" class="absolute top-1 right-1 bg-red-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold hidden">0</span>
-                    </button>
-                    
-                    <div id="user-auth-area" class="flex items-center space-x-2 sm:space-x-3 border-l border-slate-700 pl-3 sm:pl-4">
-                        <!-- Populated by JS -->
-                    </div>
-                </div>
-            </div>
+        // --- Router & Render Logic ---
+        function render() {
+            const app = document.getElementById('app');
+            if (!currentUser) {
+                app.innerHTML = renderAuthPage();
+            } else if (currentUser.role === 'admin') {
+                app.innerHTML = renderAdminDashboard();
+            } else {
+                app.innerHTML = renderCustomerDashboard();
+            }
+        }
 
-            <!-- Mobile Dropdown Navigation -->
-            <div id="mobile-nav-menu" class="hidden md:hidden bg-slate-800 border-t border-slate-700 px-4 py-3 space-y-1.5 text-sm font-medium">
-                <button onclick="switchView('dashboard'); toggleMobileMenu(false);" class="mobile-nav-link block w-full text-left py-2.5 px-3 rounded-xl hover:bg-slate-700 transition" data-target="dashboard">
-                    <i class="fa-solid fa-gauge-high w-5 mr-1 text-blue-400"></i> Dashboard
-                </button>
-                <button onclick="switchView('booking'); toggleMobileMenu(false);" class="mobile-nav-link block w-full text-left py-2.5 px-3 rounded-xl hover:bg-slate-700 transition" data-target="booking">
-                    <i class="fa-solid fa-calendar-plus w-5 mr-1 text-blue-400"></i> Booking Servis
-                </button>
-                <button onclick="switchView('reports'); toggleMobileMenu(false);" class="mobile-nav-link block w-full text-left py-2.5 px-3 rounded-xl hover:bg-slate-700 transition" data-target="reports">
-                    <i class="fa-solid fa-file-lines w-5 mr-1 text-blue-400"></i> Laporan Servis
-                </button>
-                <button onclick="switchView('profile'); toggleMobileMenu(false);" class="mobile-nav-link block w-full text-left py-2.5 px-3 rounded-xl hover:bg-slate-700 transition" data-target="profile">
-                    <i class="fa-solid fa-car-side w-5 mr-1 text-blue-400"></i> Profil / Kendaraan
-                </button>
-            </div>
-        </header>
+        // --- Halaman Login & Register ---
+        let authMode = 'login'; // 'login' or 'register'
+        function switchAuthMode(mode) {
+            authMode = mode;
+            render();
+        }
 
-        <!-- MAIN CONTENT AREA -->
-        <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-
-            <!-- VIEW 1: LOGIN -->
-            <section id="view-login" class="hidden max-w-md mx-auto bg-white rounded-2xl shadow-xl border border-slate-100 overflow-hidden mt-4 sm:mt-10 fade-in">
-                <div class="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 text-white text-center">
-                    <div class="w-16 h-16 bg-white/10 backdrop-blur rounded-2xl mx-auto flex items-center justify-center text-3xl mb-3 shadow-inner">
-                        <i class="fa-solid fa-car-tunnel"></i>
-                    </div>
-                    <h2 class="text-2xl font-bold">Masuk ke PitStop Tasya service</h2>
-                    <p class="text-blue-100 text-sm mt-1">Silakan masuk dengan akun Anda</p>
-                </div>
-                <div class="p-6 sm:p-8 space-y-6">
-                    <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Email / Username</label>
-                            <input type="email" id="login-email" placeholder="contoh: budi@email.com" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
+        function renderAuthPage() {
+            return `
+                <div class="flex-grow flex items-center justify-center p-4">
+                    <div class="bg-slate-800 border border-slate-700 rounded-2xl shadow-xl w-full max-w-md p-6 sm:p-8">
+                        <div class="text-center mb-6">
+                            <div class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-blue-600/20 text-blue-400 text-2xl mb-3">
+                                <i class="fa-solid fa-wrench"></i>
+                            </div>
+                            <h1 class="text-xl sm:text-2xl font-bold text-white">PitStop Tasya Service</h1>
+                            <p class="text-xs sm:text-sm text-slate-400 mt-1">Sistem Booking Servis Kendaraan Online</p>
                         </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Password</label>
-                            <input type="password" id="login-pass" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
+
+                        <div class="flex border-b border-slate-700 mb-6">
+                            <button onclick="switchAuthMode('login')" class="flex-1 pb-3 text-sm font-medium text-center border-b-2 ${authMode === 'login' ? 'border-blue-500 text-blue-400' : 'border-transparent text-slate-400 hover:text-slate-200'}">Masuk</button>
+                            <button onclick="switchAuthMode('register')" class="flex-1 pb-3 text-sm font-medium text-center border-b-2 ${authMode === 'register' ? 'border-blue-500 text-blue-400' : 'border-transparent text-slate-400 hover:text-slate-200'}">Daftar Akun</button>
                         </div>
-                        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-lg shadow-blue-600/30 transition duration-200">
-                            Masuk <i class="fa-solid fa-arrow-right ml-2"></i>
+
+                        ${authMode === 'login' ? `
+                            <form onsubmit="handleLogin(event)" class="space-y-4">
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Email / Username</label>
+                                    <input type="text" id="loginEmail" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="cth: tasya@gmail.com / admin">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+                                    <input type="password" id="loginPassword" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="••••••••">
+                                </div>
+                                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 rounded-lg text-sm transition">Masuk</button>
+                                <div class="text-xs text-slate-400 bg-slate-900/50 p-3 rounded-lg border border-slate-700/50 mt-4 space-y-1 break-words">
+                                    <p class="font-semibold text-slate-300 mb-1">Akun Demo:</p>
+                                    <p>Admin: admin@pitstop.com / admin</p>
+                                    <p>Pelanggan: tasya@gmail.com / 123</p>
+                                </div>
+                            </form>
+                        ` : `
+                            <form onsubmit="handleRegister(event)" class="space-y-4">
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Nama Lengkap</label>
+                                    <input type="text" id="regName" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="Nama Anda">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                                    <input type="email" id="regEmail" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="email@domain.com">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+                                    <input type="password" id="regPassword" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" placeholder="••••••••">
+                                </div>
+                                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 rounded-lg text-sm transition">Daftar Sekarang</button>
+                            </form>
+                        `}
+                    </div>
+                </div>
+            `;
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const emailOrName = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value;
+
+            const found = users.find(u => (u.email === emailOrName || u.name.toLowerCase().includes(emailOrName.toLowerCase())) && u.password === password);
+            if (found) {
+                currentUser = found;
+                saveData();
+                render();
+            } else {
+                alert('Login gagal! Periksa kembali email dan password Anda.');
+            }
+        }
+
+        function handleRegister(e) {
+            e.preventDefault();
+            const name = document.getElementById('regName').value.trim();
+            const email = document.getElementById('regEmail').value.trim();
+            const password = document.getElementById('regPassword').value;
+
+            if (users.some(u => u.email === email)) {
+                alert('Email sudah terdaftar! Silakan gunakan email lain atau masuk.');
+                return;
+            }
+
+            const newUser = { id: users.length + 1, name, email, password, role: 'customer' };
+            users.push(newUser);
+            currentUser = newUser;
+            saveData();
+            alert('Registrasi berhasil! Selamat datang di PitStop Tasya Service.');
+            render();
+        }
+
+        function logout() {
+            currentUser = null;
+            saveData();
+            render();
+        }
+
+        // --- Dashboard Pelanggan ---
+        function renderCustomerDashboard() {
+            const myBookings = bookings.filter(b => b.customerEmail === currentUser.email);
+            return `
+                <nav class="bg-slate-800 border-b border-slate-700 px-4 sm:px-6 py-3.5 flex justify-between items-center gap-3">
+                    <div class="flex items-center space-x-3 min-w-0">
+                        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold shrink-0">
+                            <i class="fa-solid fa-gauge-high"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <span class="text-sm font-bold text-white block truncate">PitStop Tasya Service</span>
+                            <p class="text-xs text-slate-400 truncate">Halo, ${currentUser.name} (Pelanggan)</p>
+                        </div>
+                    </div>
+                    <button onclick="logout()" class="bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white px-3 py-1.5 rounded-lg text-xs font-medium transition shrink-0">Keluar</button>
+                </nav>
+
+                <main class="max-w-4xl w-full mx-auto p-4 sm:p-6 flex-grow space-y-5 sm:space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                        <div>
+                            <h2 class="text-lg sm:text-xl font-bold text-white">Booking Servis Kendaraan</h2>
+                            <p class="text-xs text-slate-400">Buat jadwal servis atau pantau riwayat kendaraan Anda.</p>
+                        </div>
+                        <button onclick="openBookingModal()" class="w-full sm:w-auto justify-center bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 sm:py-2 rounded-lg text-xs font-medium transition flex items-center space-x-2">
+                            <i class="fa-solid fa-plus"></i><span>Booking Servis Baru</span>
                         </button>
-                    </form>
+                    </div>
 
-                    <div class="text-center pt-2 border-t border-slate-100 space-y-2">
-                        <p class="text-xs text-slate-500">Belum punya akun pelanggan?</p>
-                        <button onclick="switchView('register')" class="text-blue-600 hover:text-blue-700 text-sm font-bold">Daftar Akun Baru (Register)</button>
-                        <div class="pt-2 flex flex-col sm:flex-row gap-2 justify-center">
-                            <button onclick="fillCustomerDemo()" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-2 rounded-lg font-medium transition">
-                                <i class="fa-solid fa-user mr-1"></i> Demo Pelanggan (Budi)
-                            </button>
-                            <button onclick="fillAdminDemo()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-medium transition">
-                                <i class="fa-solid fa-shield-halved mr-1 text-blue-600"></i> Demo Admin (Pak Joko)
-                            </button>
+                    <div class="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden shadow-lg">
+                        <div class="px-4 sm:px-6 py-4 border-b border-slate-700">
+                            <h3 class="font-semibold text-sm text-white">Riwayat Booking Anda</h3>
+                        </div>
+                        <div class="divide-y divide-slate-700">
+                            ${myBookings.length === 0 ? `
+                                <div class="p-6 text-center text-slate-400 text-sm">Belum ada riwayat booking servis. Silakan buat booking baru.</div>
+                            ` : myBookings.map(b => {
+                                const est = getServiceEstimation(b.serviceType, b.date);
+                                const estCost = b.estimatedCost || est.cost;
+                                const nextDate = b.nextServiceDate || est.nextDate;
+                                return `
+                                <div class="p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
+                                    <div class="w-full sm:w-auto">
+                                        <div class="flex items-center justify-between sm:justify-start gap-2">
+                                            <span class="text-xs font-mono text-blue-400">${b.id}</span>
+                                            <span class="sm:hidden px-2.5 py-0.5 rounded-full text-[11px] font-medium ${b.status === 'Selesai' ? 'bg-emerald-500/20 text-emerald-400' : b.status === 'Diproses' ? 'bg-amber-500/20 text-amber-400' : 'bg-blue-500/20 text-blue-400'}">${b.status}</span>
+                                        </div>
+                                        <h4 class="font-bold text-white text-sm mt-0.5">${b.vehicle}</h4>
+                                        <p class="text-xs text-slate-300 mt-1"><i class="fa-solid fa-screwdriver-wrench mr-1"></i> ${b.serviceType} <span class="text-emerald-400 font-semibold">(${estCost})</span></p>
+                                        ${b.complaint ? `<p class="text-xs text-slate-400 mt-0.5"><i class="fa-solid fa-comment-medical mr-1 text-amber-400"></i> Keluhan: ${b.complaint}</p>` : ''}
+                                        <p class="text-xs text-slate-400 mt-0.5"><i class="fa-regular fa-calendar mr-1"></i> ${b.date} (${b.time})</p>
+                                        <p class="text-[11px] text-blue-300 mt-1"><i class="fa-solid fa-bell mr-1"></i> Saran Servis Berikutnya: <strong>${nextDate}</strong></p>
+                                    </div>
+                                    <div class="w-full sm:w-auto flex sm:flex-col justify-between sm:items-end items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-700/60">
+                                        <span class="hidden sm:inline-block px-2.5 py-1 rounded-full text-xs font-medium ${b.status === 'Selesai' ? 'bg-emerald-500/20 text-emerald-400' : b.status === 'Diproses' ? 'bg-amber-500/20 text-amber-400' : 'bg-blue-500/20 text-blue-400'}">${b.status}</span>
+                                        <span class="text-xs text-slate-400">Bayar: <strong class="text-white">${b.paymentMethod}</strong></span>
+                                    </div>
+                                </div>
+                            `}).join('')}
                         </div>
                     </div>
-                </div>
-            </section>
+                </main>
 
-            <!-- VIEW 2: REGISTER -->
-            <section id="view-register" class="hidden max-w-md mx-auto bg-white rounded-2xl shadow-xl border border-slate-100 overflow-hidden mt-4 sm:mt-6 fade-in">
-                <div class="bg-gradient-to-r from-emerald-600 to-teal-700 p-6 text-white text-center">
-                    <div class="w-16 h-16 bg-white/10 backdrop-blur rounded-2xl mx-auto flex items-center justify-center text-3xl mb-3 shadow-inner">
-                        <i class="fa-solid fa-user-plus"></i>
+                <!-- Modal Booking -->
+                <div id="bookingModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+                    <div class="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-md p-5 sm:p-6 relative my-auto max-h-[92vh] overflow-y-auto">
+                        <h3 class="text-lg font-bold text-white mb-4">Formulir Booking Servis</h3>
+                        <form onsubmit="handleCreateBooking(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Kendaraan (Merk & Plat Nomor)</label>
+                                <input type="text" id="bVehicle" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" placeholder="cth: Yamaha NMax - B 5678 ABC">
+                            </div>
+
+                            <!-- Fitur 2: Pengecekan Cepat Gejala Kendaraan -->
+                            <div class="bg-slate-900/60 border border-slate-700 rounded-lg p-3 space-y-2">
+                                <label class="block text-xs font-medium text-blue-300">
+                                    <i class="fa-solid fa-stethoscope mr-1"></i> Cek Cepat Gejala (Klik untuk rekomendasi paket)
+                                </label>
+                                <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                                    <button type="button" onclick="applySymptomRecommendation('oli')" class="bg-slate-800 hover:bg-blue-600/30 border border-slate-700 text-slate-200 px-2.5 py-1.5 rounded text-left transition">
+                                        Oli kotor / jadwal rutin
+                                    </button>
+                                    <button type="button" onclick="applySymptomRecommendation('rem')" class="bg-slate-800 hover:bg-blue-600/30 border border-slate-700 text-slate-200 px-2.5 py-1.5 rounded text-left transition">
+                                        Rem decit / ban aus
+                                    </button>
+                                    <button type="button" onclick="applySymptomRecommendation('kelistrikan')" class="bg-slate-800 hover:bg-blue-600/30 border border-slate-700 text-slate-200 px-2.5 py-1.5 rounded text-left transition">
+                                        Tarikan berat / aki lemah
+                                    </button>
+                                    <button type="button" onclick="applySymptomRecommendation('mesin')" class="bg-slate-800 hover:bg-blue-600/30 border border-slate-700 text-slate-200 px-2.5 py-1.5 rounded text-left transition">
+                                        Mesin kasar / berasap
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Jenis Servis</label>
+                                <select id="bService" onchange="updateBookingPreview()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                                    <option>Servis Ringan & Ganti Oli</option>
+                                    <option>Servis Berat / Turun Mesin</option>
+                                    <option>Tune Up & Cek Kelistrikan</option>
+                                    <option>Ganti Kampas Rem & Ban</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Catatan Keluhan Kendaraan (Opsional)</label>
+                                <input type="text" id="bComplaint" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" placeholder="cth: Rem depan bunyi saat ditekan">
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Tanggal Servis</label>
+                                    <input type="date" id="bDate" onchange="updateBookingPreview()" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-300 mb-1">Jam Booking</label>
+                                    <input type="time" id="bTime" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                                </div>
+                            </div>
+
+                            <!-- Fitur 1: Estimasi Biaya & Jadwal Servis Berikutnya -->
+                            <div id="bookingEstimatePreview" class="bg-slate-900/70 border border-slate-700 rounded-lg p-3"></div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Metode Pembayaran</label>
+                                <select id="bPayment" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                                    <option value="QRIS">QRIS (Online)</option>
+                                    <option value="Transfer Bank">Transfer Bank BCA/Mandiri (Online)</option>
+                                    <option value="Bayar di Kasir (Offline)">Bayar di Kasir / Offline (Datang langsung)</option>
+                                </select>
+                            </div>
+                            <div class="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:space-x-3 pt-2">
+                                <button type="button" onclick="closeBookingModal()" class="w-full sm:w-auto bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2 rounded-lg text-xs font-medium">Batal</button>
+                                <button type="submit" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-medium">Kirim Booking</button>
+                            </div>
+                        </form>
                     </div>
-                    <h2 class="text-2xl font-bold">Pendaftaran Pelanggan Baru</h2>
-                    <p class="text-emerald-100 text-sm mt-1">Buat akun untuk mulai booking servis kendaraan</p>
                 </div>
-                <div class="p-6 sm:p-8">
-                    <form id="register-form" onsubmit="handleRegister(event)" class="space-y-4">
+            `;
+        }
+
+        function openBookingModal() {
+            document.getElementById('bookingModal').classList.remove('hidden');
+            document.getElementById('bookingModal').classList.add('flex');
+            updateBookingPreview();
+        }
+        function closeBookingModal() {
+            document.getElementById('bookingModal').classList.add('hidden');
+            document.getElementById('bookingModal').classList.remove('flex');
+        }
+
+        function handleCreateBooking(e) {
+            e.preventDefault();
+            const serviceType = document.getElementById('bService').value;
+            const date = document.getElementById('bDate').value;
+            const complaint = document.getElementById('bComplaint').value.trim();
+            const est = getServiceEstimation(serviceType, date);
+
+            const newBooking = {
+                id: 'B' + Math.floor(100 + Math.random() * 900),
+                customerName: currentUser.name,
+                customerEmail: currentUser.email,
+                vehicle: document.getElementById('bVehicle').value,
+                serviceType,
+                complaint,
+                date,
+                time: document.getElementById('bTime').value,
+                paymentMethod: document.getElementById('bPayment').value,
+                status: 'Menunggu Konfirmasi',
+                createdAt: new Date().toISOString().split('T')[0],
+                estimatedCost: est.cost,
+                nextServiceDate: est.nextDate
+            };
+            bookings.push(newBooking);
+            saveData();
+            closeBookingModal();
+            alert('Booking servis berhasil dibuat!');
+            render();
+        }
+
+        // --- Dashboard Admin ---
+        function renderAdminDashboard() {
+            return `
+                <nav class="bg-slate-800 border-b border-slate-700 px-4 sm:px-6 py-3.5 flex justify-between items-center gap-3">
+                    <div class="flex items-center space-x-3 min-w-0">
+                        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
+                            <i class="fa-solid fa-user-shield"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <span class="text-sm font-bold text-white block truncate">PitStop Tasya Service - Admin Panel</span>
+                            <p class="text-xs text-slate-400 truncate">Halo, ${currentUser.name} (Admin)</p>
+                        </div>
+                    </div>
+                    <button onclick="logout()" class="bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white px-3 py-1.5 rounded-lg text-xs font-medium transition shrink-0">Keluar</button>
+                </nav>
+
+                <main class="max-w-6xl w-full mx-auto p-4 sm:p-6 flex-grow space-y-5 sm:space-y-6">
+                    <div class="flex justify-between items-center">
                         <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Nama Lengkap</label>
-                            <input type="text" id="reg-name" placeholder="Siti Aminah" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50" required>
+                            <h2 class="text-lg sm:text-xl font-bold text-white">Manajemen Booking & Pelanggan</h2>
+                            <p class="text-xs text-slate-400">Daftar lengkap pelanggan dan jadwal booking servis kendaraan.</p>
                         </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Email</label>
-                            <input type="email" id="reg-email" placeholder="siti@email.com" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50" required>
-                        </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Nomor Telepon / WhatsApp</label>
-                            <input type="text" id="reg-phone" placeholder="08123456789" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50" required>
-                        </div>
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1">Password</label>
-                            <input type="password" id="reg-pass" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50" required>
-                        </div>
-                        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/30 transition duration-200">
-                            Daftar Sekarang <i class="fa-solid fa-check ml-2"></i>
-                        </button>
-                    </form>
-                    <div class="text-center pt-4 border-t border-slate-100 mt-4">
-                        <p class="text-xs text-slate-500">Sudah punya akun?</p>
-                        <button onclick="switchView('login')" class="text-blue-600 hover:text-blue-700 text-sm font-bold mt-1">Masuk ke Akun Anda</button>
                     </div>
-                </div>
-            </section>
 
-            <!-- VIEW 3: DASHBOARD -->
-            <section id="view-dashboard" class="hidden space-y-6 sm:space-y-8 fade-in">
-                <!-- Welcome Banner -->
-                <div class="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center relative overflow-hidden">
-                    <div class="absolute right-0 bottom-0 translate-x-10 translate-y-10 opacity-10 text-9xl pointer-events-none">
-                        <i class="fa-solid fa-car"></i>
-                    </div>
-                    <div class="space-y-2 z-10">
-                        <span id="dash-greeting-badge" class="bg-blue-500/40 text-blue-100 text-xs px-3 py-1 rounded-full font-medium uppercase tracking-wider">Dashboard</span>
-                        <h1 id="dash-title" class="text-2xl sm:text-3xl font-bold">Selamat Datang!</h1>
-                        <p id="dash-subtitle" class="text-blue-100 text-sm max-w-xl">Kelola jadwal servis dan pembayaran transaksi Anda.</p>
-                    </div>
-                    <div id="dash-action-btn-container" class="mt-5 md:mt-0 z-10 flex flex-wrap gap-3 w-full md:w-auto">
-                        <button onclick="switchView('booking')" class="w-full sm:w-auto justify-center bg-white text-blue-600 hover:bg-blue-50 font-semibold px-6 py-3 rounded-xl shadow-md transition flex items-center gap-2">
-                            <i class="fa-solid fa-plus-circle"></i> Booking Baru
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Stats Grid -->
-                <div id="stats-grid-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                    <!-- Populated dynamically by JavaScript based on Role -->
-                </div>
-
-                <!-- Smart Next-Service Reminder Banner (Inovasi) -->
-                <div id="next-service-reminder-card" class="bg-white rounded-2xl shadow-sm border border-blue-100 p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                    <!-- Populated by JS -->
-                </div>
-
-                <!-- Main Dashboard Content -->
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
-                    <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-5 sm:p-6 space-y-5">
-                        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
-                            <h2 id="dashboard-table-title" class="text-lg font-bold text-slate-800"><i class="fa-solid fa-clock-rotate-left mr-2 text-blue-600"></i>Daftar Booking Servis</h2>
-                            <span id="dashboard-table-subtitle" class="text-xs text-slate-400">Alur: Pembayaran Berhasil ➔ Servis Diproses ➔ Selesai</span>
+                    <div class="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden shadow-lg">
+                        <div class="px-4 sm:px-6 py-4 border-b border-slate-700">
+                            <h3 class="font-semibold text-sm text-white">Daftar Booking Masuk</h3>
                         </div>
                         <div class="overflow-x-auto">
-                            <table class="w-full text-left border-collapse min-w-[600px]">
+                            <table class="w-full text-left border-collapse text-xs min-w-[760px]">
                                 <thead>
-                                    <tr id="dashboard-table-head" class="border-b border-slate-100 text-xs font-semibold uppercase text-slate-400">
-                                        <!-- Dynamic Header -->
+                                    <tr class="bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                                        <th class="p-3">ID</th>
+                                        <th class="p-3">Nama Pelanggan</th>
+                                        <th class="p-3">Kendaraan</th>
+                                        <th class="p-3">Jenis Servis, Keluhan & Estimasi</th>
+                                        <th class="p-3">Waktu Booking</th>
+                                        <th class="p-3">Pembayaran</th>
+                                        <th class="p-3">Status</th>
+                                        <th class="p-3 text-center">Aksi</th>
                                     </tr>
                                 </thead>
-                                <tbody id="dashboard-booking-list" class="text-sm divide-y divide-slate-100">
-                                    <!-- Populated by JS -->
+                                <tbody class="divide-y divide-slate-700 text-slate-200">
+                                    ${bookings.length === 0 ? `
+                                        <tr><td colspan="8" class="p-6 text-center text-slate-400">Belum ada data booking masuk.</td></tr>
+                                    ` : bookings.map(b => {
+                                        const est = getServiceEstimation(b.serviceType, b.date);
+                                        const estCost = b.estimatedCost || est.cost;
+                                        const nextDate = b.nextServiceDate || est.nextDate;
+                                        return `
+                                        <tr>
+                                            <td class="p-3 font-mono text-blue-400">${b.id}</td>
+                                            <td class="p-3 font-medium text-white">${b.customerName}</td>
+                                            <td class="p-3">${b.vehicle}</td>
+                                            <td class="p-3">
+                                                <div>${b.serviceType}</div>
+                                                ${b.complaint ? `<div class="text-[10px] text-slate-400">Keluhan: ${b.complaint}</div>` : ''}
+                                                <div class="text-[10px] text-emerald-400 font-semibold">${estCost} &bull; Next: ${nextDate}</div>
+                                            </td>
+                                            <td class="p-3 font-medium text-amber-400 whitespace-nowrap">${b.date} <br><span class="text-[10px] text-slate-400">${b.time} WIB</span></td>
+                                            <td class="p-3"><span class="px-2 py-0.5 bg-slate-900 rounded border border-slate-700 text-[10px] whitespace-nowrap">${b.paymentMethod}</span></td>
+                                            <td class="p-3 whitespace-nowrap">
+                                                <span class="px-2.5 py-1 rounded-full text-[10px] font-medium ${b.status === 'Selesai' ? 'bg-emerald-500/20 text-emerald-400' : b.status === 'Diproses' ? 'bg-amber-500/20 text-amber-400' : 'bg-blue-500/20 text-blue-400'}">${b.status}</span>
+                                            </td>
+                                            <td class="p-3 text-center whitespace-nowrap">
+                                                <div class="inline-flex items-center gap-1">
+                                                    <button onclick="updateBookingStatus('${b.id}', 'Diproses')" class="bg-amber-600/20 text-amber-400 hover:bg-amber-600 hover:text-white px-2 py-1 rounded text-[10px] font-medium transition">Proses</button>
+                                                    <button onclick="updateBookingStatus('${b.id}', 'Selesai')" class="bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white px-2 py-1 rounded text-[10px] font-medium transition">Selesai</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    `}).join('')}
                                 </tbody>
                             </table>
                         </div>
                     </div>
-
-                    <!-- Quick Notifications Panel -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 sm:p-6 space-y-4">
-                        <div class="flex justify-between items-center">
-                            <h2 class="text-lg font-bold text-slate-800"><i class="fa-regular fa-bell mr-2 text-blue-600"></i>Notifikasi</h2>
-                            <span class="text-xs bg-blue-100 text-blue-600 font-semibold px-2.5 py-1 rounded-full">Sistem</span>
-                        </div>
-                        <div id="sidebar-notification-list" class="space-y-3">
-                            <!-- Populated by JS -->
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- VIEW 4: BOOKING TRANSACTIONS & PAYMENT -->
-            <section id="view-booking" class="hidden space-y-8 fade-in">
-                <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 sm:p-8 max-w-3xl mx-auto">
-                    <div class="border-b border-slate-100 pb-4 mb-6">
-                        <h2 class="text-xl sm:text-2xl font-bold text-slate-800"><i class="fa-solid fa-calendar-plus text-blue-600 mr-2"></i>Form Booking & Pembayaran Servis</h2>
-                        <p class="text-slate-500 text-sm mt-1">Servis akan berjalan apabila pembayaran berhasil dilakukan dan masuk ke pendapatan admin.</p>
-                    </div>
-
-                    <form id="booking-form" onsubmit="handleCreateBooking(event)" class="space-y-6">
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div>
-                                <label class="block text-sm font-semibold text-slate-700 mb-2">Pilih Kendaraan Anda</label>
-                                <select id="book-vehicle" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
-                                    <!-- Populated from garasi -->
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold text-slate-700 mb-2">Jenis Paket Servis</label>
-                                <select id="book-service-type" onchange="updateBookingEstimationPreview()" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
-                                    <option value="Servis Berkala 10.000 KM (Rp 350.000)">Servis Berkala 10.000 KM - Rp 350.000</option>
-                                    <option value="Tune Up & Ganti Oli (Rp 450.000)">Tune Up & Ganti Oli - Rp 450.000</option>
-                                    <option value="Servis Rem & Kaki-Kaki (Rp 250.000)">Servis Rem & Kaki-Kaki - Rp 250.000</option>
-                                    <option value="General Overhaul Engine (Rp 1.500.000)">General Overhaul Engine - Rp 1.500.000</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div>
-                                <label class="block text-sm font-semibold text-slate-700 mb-2">Tanggal Booking</label>
-                                <input type="date" id="book-date" onchange="updateBookingEstimationPreview()" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-semibold text-slate-700 mb-2">Jam Kedatangan</label>
-                                <select id="book-time" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50" required>
-                                    <option value="09:00 WIB">09:00 - 10:00 WIB (Pagi)</option>
-                                    <option value="11:00 WIB">11:00 - 12:00 WIB (Siang)</option>
-                                    <option value="13:30 WIB">13:30 - 14:30 WIB (Siang)</option>
-                                    <option value="15:30 WIB">15:30 - 16:30 WIB (Sore)</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <!-- Live Estimation Info Box -->
-                        <div id="booking-estimation-preview" class="bg-blue-50/70 border border-blue-100 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-700">
-                            <!-- Populated by JS -->
-                        </div>
-
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-2">Pilih Metode Pembayaran</label>
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <label class="border rounded-xl p-4 flex items-center gap-3 cursor-pointer hover:border-blue-500 bg-slate-50 transition">
-                                    <input type="radio" name="payment-method" value="QRIS" class="text-blue-600 focus:ring-blue-500" checked>
-                                    <div>
-                                        <span class="font-bold block text-sm text-slate-800"><i class="fa-solid fa-qrcode text-blue-600 mr-1"></i> QRIS</span>
-                                        <span class="text-xs text-slate-500">Scan via GoPay, OVO, BCA, dll</span>
-                                    </div>
-                                </label>
-                                <label class="border rounded-xl p-4 flex items-center gap-3 cursor-pointer hover:border-blue-500 bg-slate-50 transition">
-                                    <input type="radio" name="payment-method" value="Transfer Bank" class="text-blue-600 focus:ring-blue-500">
-                                    <div>
-                                        <span class="font-bold block text-sm text-slate-800"><i class="fa-solid fa-building-columns text-blue-600 mr-1"></i> Transfer Bank</span>
-                                        <span class="text-xs text-slate-500">BCA / Mandiri / BNI</span>
-                                    </div>
-                                </label>
-                                <label class="border rounded-xl p-4 flex items-center gap-3 cursor-pointer hover:border-blue-500 bg-slate-50 transition">
-                                    <input type="radio" name="payment-method" value="Offline Kasir" class="text-blue-600 focus:ring-blue-500">
-                                    <div>
-                                        <span class="font-bold block text-sm text-slate-800"><i class="fa-solid fa-cash-register text-emerald-600 mr-1"></i> Bayar Offline</span>
-                                        <span class="text-xs text-slate-500">Bayar langsung di kasir</span>
-                                    </div>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-2">Keluhan / Catatan Kendaraan (Opsional)</label>
-                            <textarea id="book-notes" rows="3" placeholder="Contoh: Bunyi decit saat rem ditekan..." class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-slate-50"></textarea>
-                        </div>
-
-                        <div class="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-slate-100">
-                            <button type="button" onclick="switchView('dashboard')" class="w-full sm:w-auto px-6 py-3 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">Batal</button>
-                            <button type="submit" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-lg shadow-blue-600/30 transition">Lanjut & Bayar Servis</button>
-                        </div>
-                    </form>
-                </div>
-            </section>
-
-            <!-- VIEW 5: LAPORAN SERVIS -->
-            <section id="view-reports" class="hidden space-y-8 fade-in">
-                <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 sm:p-8 space-y-6">
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-100 pb-4">
-                        <div>
-                            <h2 class="text-xl sm:text-2xl font-bold text-slate-800"><i class="fa-solid fa-file-lines text-blue-600 mr-2"></i>Laporan Riwayat Servis & Keuangan</h2>
-                            <p class="text-slate-500 text-sm mt-1">Rekapitulasi transaksi harian, pendapatan kas admin, dan ekspor data sistem.</p>
-                        </div>
-                        <div class="flex gap-2 w-full md:w-auto">
-                            <button onclick="window.print()" class="w-full md:w-auto justify-center bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition flex items-center gap-2">
-                                <i class="fa-solid fa-print"></i> Cetak Laporan (Print)
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Financial Summary Cards -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-5 sm:p-6 rounded-2xl border border-slate-200">
-                        <div>
-                            <p class="text-xs font-bold uppercase text-slate-500">Total Pendapatan Lunas</p>
-                            <p id="report-month-income" class="text-xl font-bold text-slate-800 mt-1">Rp 0</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-bold uppercase text-slate-500">Transaksi Lunas</p>
-                            <p id="report-today-income" class="text-xl font-bold text-emerald-600 mt-1">0 Transaksi</p>
-                        </div>
-                        <div>
-                            <p class="text-xs font-bold uppercase text-slate-500">Rata-rata per Servis</p>
-                            <p id="report-avg-income" class="text-xl font-bold text-slate-800 mt-1">Rp 0</p>
-                        </div>
-                    </div>
-
-                    <!-- Filter Bar -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Cari Kendaraan / ID</label>
-                            <input type="text" id="report-search" placeholder="Contoh: BE 1425 CB" oninput="renderReportsTable()" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-500 mb-1">Filter Status</label>
-                            <select id="report-filter-status" onchange="renderReportsTable()" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                                <option value="ALL">Semua Status</option>
-                                <option value="Selesai">Selesai</option>
-                                <option value="Diproses">Diproses</option>
-                                <option value="Menunggu">Menunggu</option>
-                                <option value="Dibatalkan">Dibatalkan</option>
-                            </select>
-                        </div>
-                        <div class="flex items-end">
-                            <button onclick="resetReportFilter()" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl transition">Reset Filter</button>
-                        </div>
-                    </div>
-
-                    <!-- Report Table -->
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-left border-collapse min-w-[680px]">
-                            <thead>
-                                <tr class="border-b border-slate-200 text-xs font-semibold uppercase text-slate-400 bg-slate-50/50">
-                                    <th class="py-3 px-4">No Transaksi</th>
-                                    <th class="py-3 px-4">Tanggal & Waktu</th>
-                                    <th class="py-3 px-4">Pelanggan & Kendaraan</th>
-                                    <th class="py-3 px-4">Jenis Servis & Biaya</th>
-                                    <th class="py-3 px-4">Metode Bayar</th>
-                                    <th class="py-3 px-4">Status & Estimasi Berikutnya</th>
-                                </tr>
-                            </thead>
-                            <tbody id="reports-table-body" class="text-sm divide-y divide-slate-100">
-                                <!-- Populated by JS -->
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <!-- VIEW 6: PROFIL & GARASI KENDARAAN -->
-            <section id="view-profile" class="hidden space-y-8 fade-in">
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
-                    <!-- Profile Card -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 sm:p-8 text-center space-y-4">
-                        <div class="w-24 h-24 bg-blue-100 text-blue-600 rounded-full mx-auto flex items-center justify-center text-4xl font-bold shadow-inner">
-                            <span id="profile-initials">US</span>
-                        </div>
-                        <div>
-                            <h2 id="profile-name" class="text-xl font-bold text-slate-800">Nama User</h2>
-                            <p id="profile-email" class="text-slate-500 text-sm">email@domain.com</p>
-                        </div>
-                        <div class="pt-4 border-t border-slate-100 text-left space-y-2 text-sm">
-                            <div class="flex justify-between"><span class="text-slate-400">No Telepon:</span> <span id="profile-phone" class="font-medium text-slate-700">-</span></div>
-                            <div class="flex justify-between"><span class="text-slate-400">Role Sistem:</span> <span id="profile-role-badge" class="font-semibold text-blue-600">-</span></div>
-                        </div>
-                    </div>
-
-                    <!-- Vehicle Garage Management -->
-                    <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-6 sm:p-8 space-y-6">
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
-                            <div>
-                                <h2 class="text-xl font-bold text-slate-800"><i class="fa-solid fa-car-side text-blue-600 mr-2"></i>Garasi Kendaraan Saya</h2>
-                                <p class="text-slate-500 text-sm mt-1">Kelola daftar kendaraan serta pantau estimasi jadwal servis berikutnya.</p>
-                            </div>
-                            <button onclick="openAddVehicleModal()" class="w-full sm:w-auto justify-center bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-sm font-semibold shadow-md transition flex items-center gap-2">
-                                <i class="fa-solid fa-plus"></i> Tambah Kendaraan
-                            </button>
-                        </div>
-
-                        <div id="vehicle-list-container" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <!-- Populated by JS -->
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-        </main>
-
-        <!-- FOOTER -->
-        <footer class="bg-slate-900 text-slate-400 text-xs py-8 mt-12 border-t border-slate-800">
-            <div class="max-w-7xl mx-auto px-4 text-center space-y-2">
-                <p>&copy; 2026 PitStop Tasya service - Sistem Booking Servis Kendaraan. All rights reserved.</p>
-                <p>Didukung oleh: BCA &bull; Mandiri &bull; QRIS &bull; Aman & Terpercaya</p>
-            </div>
-        </footer>
-
-        <!-- NOTIFICATION MODAL -->
-        <div id="notification-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex justify-end">
-            <div class="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-hidden">
-                <div class="space-y-4 flex-grow overflow-hidden flex flex-col">
-                    <div class="flex justify-between items-center border-b border-slate-100 pb-4">
-                        <h3 class="font-bold text-lg text-slate-800"><i class="fa-regular fa-bell text-blue-600 mr-2"></i>Notifikasi</h3>
-                        <button onclick="toggleNotificationModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold"><i class="fa-solid fa-xmark"></i></button>
-                    </div>
-                    <div id="full-notification-list" class="space-y-3 overflow-y-auto flex-grow pr-1">
-                        <!-- Populated by JS -->
-                    </div>
-                </div>
-                <div class="pt-4 border-t border-slate-100 mt-3">
-                    <button onclick="markAllNotificationsRead()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl text-sm transition">Tandai Semua Dibaca</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- ADD VEHICLE MODAL -->
-        <div id="add-vehicle-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 my-auto">
-                <div class="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <h3 class="font-bold text-lg text-slate-800">Tambah Kendaraan Baru</h3>
-                    <button onclick="closeAddVehicleModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
-                </div>
-                <form onsubmit="handleAddNewVehicle(event)" class="space-y-4">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-600 mb-1">Merek & Tipe Kendaraan</label>
-                        <input type="text" id="new-v-name" placeholder="Contoh: Honda HRV / Yamaha NMax" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500" required>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-600 mb-1">Nomor Polisi (Plat Nomor)</label>
-                        <input type="text" id="new-v-plate" placeholder="Contoh: BE 1234 XY" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase" required>
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun Pembuatan</label>
-                            <input type="number" id="new-v-year" min="1990" max="2026" value="2022" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500" required>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-600 mb-1">Jenis Kendaraan</label>
-                            <select id="new-v-type" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500" required>
-                                <option value="Mobil">Mobil</option>
-                                <option value="Motor">Motor</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                        <button type="button" onclick="closeAddVehicleModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition">Batal</button>
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-md transition">Simpan Kendaraan</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- PAYMENT SIMULATION MODAL -->
-        <div id="payment-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 fade-in my-auto">
-                <div class="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <h3 class="font-bold text-lg text-slate-800"><i class="fa-solid fa-wallet text-blue-600 mr-2"></i>Konfirmasi Pembayaran</h3>
-                    <button onclick="closePaymentModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
-                </div>
-                <div id="payment-details" class="bg-slate-50 rounded-xl p-4 space-y-2 text-sm border border-slate-200">
-                    <!-- Populated by JS -->
-                </div>
-                <div id="payment-visual-box" class="text-center py-3 bg-blue-50/70 border border-blue-100 rounded-xl space-y-2">
-                    <!-- Populated dynamically by payment method -->
-                </div>
-                <div class="flex gap-3 pt-2">
-                    <button onclick="closePaymentModal()" class="w-1/2 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">Bayar Nanti</button>
-                    <button onclick="confirmPayment()" class="w-1/2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-lg shadow-emerald-600/30 transition">
-                        <i class="fa-solid fa-check-circle mr-1"></i> Selesaikan Bayar
-                    </button>
-                </div>
-            </div>
-        </div>
-
-    </div>
-
-    <script>
-        const STORAGE_KEY = 'pitstop_tasya_state_v2';
-
-        const defaultUsers = [
-            {
-                id: 'usr-admin',
-                name: 'Pak Joko (Admin Bengkel)',
-                email: 'admin@pitstop.id',
-                phone: '081100011122',
-                password: 'admin123',
-                role: 'admin',
-                vehicles: [
-                    { id: 'v-adm-1', name: 'Toyota Kijang Innova', plate: 'BE 1001 ADM', year: 2021, type: 'Mobil' }
-                ]
-            },
-            {
-                id: 'usr-budi',
-                name: 'Budi Santoso',
-                email: 'budi@email.com',
-                phone: '081234567890',
-                password: 'user123',
-                role: 'customer',
-                vehicles: [
-                    { id: 'v-1', name: 'Honda Brio RS', plate: 'BE 1425 CB', year: 2022, type: 'Mobil' },
-                    { id: 'v-2', name: 'Honda Vario 160', plate: 'BE 5890 YD', year: 2023, type: 'Motor' }
-                ]
-            }
-        ];
-
-        const defaultBookings = [
-            {
-                id: 'TRX-20261209-01',
-                userId: 'usr-budi',
-                customerName: 'Budi Santoso',
-                vehicleName: 'Honda Brio RS',
-                vehiclePlate: 'BE 1425 CB',
-                serviceType: 'Servis Berkala 10.000 KM (Rp 350.000)',
-                price: 350000,
-                date: '2026-12-09',
-                nextServiceDate: '2027-03-09',
-                time: '09:00 WIB',
-                paymentMethod: 'QRIS',
-                paymentStatus: 'Lunas',
-                serviceStatus: 'Diproses',
-                notes: 'Cek tekanan ban dan ganti oli mesin.'
-            },
-            {
-                id: 'TRX-20261208-04',
-                userId: 'usr-budi',
-                customerName: 'Budi Santoso',
-                vehicleName: 'Honda Vario 160',
-                vehiclePlate: 'BE 5890 YD',
-                serviceType: 'Tune Up & Ganti Oli (Rp 450.000)',
-                price: 450000,
-                date: '2026-12-08',
-                nextServiceDate: '2027-03-08',
-                time: '13:30 WIB',
-                paymentMethod: 'Transfer Bank',
-                paymentStatus: 'Lunas',
-                serviceStatus: 'Selesai',
-                notes: 'Bersihkan CVT.'
-            }
-        ];
-
-        const defaultNotifications = [
-            {
-                id: 'notif-1',
-                title: 'Booking Baru Diterima',
-                message: 'Transaksi TRX-20261209-01 (Honda Brio RS) telah dibayar dan sedang diproses.',
-                time: 'Baru saja',
-                read: false,
-                forRole: 'all'
-            },
-            {
-                id: 'notif-2',
-                title: 'Servis Selesai',
-                message: 'Honda Vario 160 (BE 5890 YD) selesai diservis. Estimasi servis berikutnya: 08 Mar 2027.',
-                time: 'Kemarin',
-                read: true,
-                forRole: 'all'
-            }
-        ];
-
-        let state = {
-            users: [...defaultUsers],
-            bookings: [...defaultBookings],
-            notifications: [...defaultNotifications],
-            currentUser: null,
-            currentView: 'login',
-            pendingPaymentBookingId: null
-        };
-
-        function loadState() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    state = {
-                        users: parsed.users && parsed.users.length ? parsed.users : [...defaultUsers],
-                        bookings: parsed.bookings ? parsed.bookings : [...defaultBookings],
-                        notifications: parsed.notifications ? parsed.notifications : [...defaultNotifications],
-                        currentUser: parsed.currentUser || null,
-                        currentView: parsed.currentView || (parsed.currentUser ? 'dashboard' : 'login'),
-                        pendingPaymentBookingId: null
-                    };
-                }
-            } catch (e) {
-                console.warn('Penyimpanan lokal tidak tersedia, menggunakan state sesi aktif:', e);
-            }
-        }
-
-        function saveState() {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                    users: state.users,
-                    bookings: state.bookings,
-                    notifications: state.notifications,
-                    currentUser: state.currentUser,
-                    currentView: state.currentView
-                }));
-            } catch (e) {
-                console.warn('Gagal menyimpan state ke localStorage:', e);
-            }
-        }
-
-        function formatRupiah(amount) {
-            return new Intl.NumberFormat('id-ID', {
-                style: 'currency',
-                currency: 'IDR',
-                minimumFractionDigits: 0
-            }).format(amount || 0);
-        }
-
-        function formatDateIndo(dateStr) {
-            if (!dateStr) return '-';
-            const d = new Date(dateStr + 'T00:00:00');
-            if (Number.isNaN(d.getTime())) return dateStr;
-            return d.toLocaleDateString('id-ID', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric'
-            });
-        }
-
-        function getNextServiceDate(dateStr, serviceType) {
-            const base = dateStr ? new Date(dateStr + 'T00:00:00') : new Date();
-            if (Number.isNaN(base.getTime())) return '-';
-            let monthsToAdd = 3;
-            if (serviceType && serviceType.includes('Overhaul')) monthsToAdd = 6;
-            else if (serviceType && serviceType.includes('Rem')) monthsToAdd = 4;
-            base.setMonth(base.getMonth() + monthsToAdd);
-            return base.toISOString().split('T')[0];
-        }
-
-        function getServiceDurationEstimate(serviceType) {
-            if (!serviceType) return '± 60 menit';
-            if (serviceType.includes('Overhaul')) return '± 1 - 2 hari kerja';
-            if (serviceType.includes('Tune Up')) return '± 90 menit';
-            if (serviceType.includes('Rem')) return '± 75 menit';
-            return '± 60 menit';
-        }
-
-        function extractPrice(serviceString) {
-            const match = serviceString.match(/Rp\s*([\d.]+)/i);
-            if (!match) return 0;
-            return parseInt(match[1].replace(/\./g, ''), 10) || 0;
-        }
-
-        function toggleMobileMenu(forceState) {
-            const menu = document.getElementById('mobile-nav-menu');
-            if (!menu) return;
-            if (!state.currentUser) {
-                menu.classList.add('hidden');
-                return;
-            }
-            if (typeof forceState === 'boolean') {
-                menu.classList.toggle('hidden', !forceState);
-            } else {
-                menu.classList.toggle('hidden');
-            }
-        }
-
-        function addNotification(title, message, forRole = 'all') {
-            state.notifications.unshift({
-                id: 'notif-' + Date.now(),
-                title,
-                message,
-                time: 'Baru saja',
-                read: false,
-                forRole
-            });
-            saveState();
-            renderNotifications();
-        }
-
-        function switchView(viewName) {
-            const protectedViews = ['dashboard', 'booking', 'reports', 'profile'];
-            if (!state.currentUser && protectedViews.includes(viewName)) {
-                viewName = 'login';
-            }
-
-            state.currentView = viewName;
-            saveState();
-
-            const views = ['login', 'register', 'dashboard', 'booking', 'reports', 'profile'];
-            views.forEach(v => {
-                const el = document.getElementById(`view-${v}`);
-                if (el) el.classList.add('hidden');
-            });
-
-            const activeEl = document.getElementById(`view-${viewName}`);
-            if (activeEl) activeEl.classList.remove('hidden');
-
-            document.querySelectorAll('.nav-link').forEach(btn => {
-                if (btn.dataset.target === viewName) {
-                    btn.classList.add('text-blue-400', 'font-semibold');
-                } else {
-                    btn.classList.remove('text-blue-400', 'font-semibold');
-                }
-            });
-
-            document.querySelectorAll('.mobile-nav-link').forEach(btn => {
-                if (btn.dataset.target === viewName) {
-                    btn.classList.add('bg-slate-700', 'text-blue-300');
-                } else {
-                    btn.classList.remove('bg-slate-700', 'text-blue-300');
-                }
-            });
-
-            renderNavbar();
-            renderNotifications();
-
-            if (viewName === 'dashboard') renderDashboard();
-            if (viewName === 'booking') populateBookingForm();
-            if (viewName === 'reports') renderReportsTable();
-            if (viewName === 'profile') renderProfile();
-        }
-
-        function renderNavbar() {
-            const navMenu = document.getElementById('nav-menu');
-            const mobileBtn = document.getElementById('mobile-menu-btn');
-            const mobileMenu = document.getElementById('mobile-nav-menu');
-            const authArea = document.getElementById('user-auth-area');
-
-            if (!state.currentUser) {
-                navMenu.classList.add('hidden');
-                navMenu.classList.remove('md:flex');
-                if (mobileBtn) mobileBtn.classList.add('hidden');
-                if (mobileMenu) mobileMenu.classList.add('hidden');
-
-                authArea.innerHTML = `
-                    <button onclick="switchView('login')" class="text-xs sm:text-sm bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl font-semibold transition">
-                        Masuk
-                    </button>
-                `;
-                return;
-            }
-
-            navMenu.classList.remove('hidden');
-            navMenu.classList.add('md:flex');
-            if (mobileBtn) mobileBtn.classList.remove('hidden');
-
-            const roleBadge = state.currentUser.role === 'admin'
-                ? '<span class="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full font-semibold">ADMIN</span>'
-                : '<span class="text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded-full font-semibold">PELANGGAN</span>';
-
-            authArea.innerHTML = `
-                <div class="text-right hidden sm:block">
-                    <div class="text-xs font-semibold text-white leading-tight">${state.currentUser.name}</div>
-                    <div class="mt-0.5">${roleBadge}</div>
-                </div>
-                <button onclick="handleLogout()" title="Keluar" class="bg-slate-800 hover:bg-red-600/80 text-slate-300 hover:text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
-                    <i class="fa-solid fa-right-from-bracket"></i>
-                </button>
+                </main>
             `;
         }
 
-        function fillAdminDemo() {
-            document.getElementById('login-email').value = 'admin@pitstop.id';
-            document.getElementById('login-pass').value = 'admin123';
-        }
-
-        function fillCustomerDemo() {
-            document.getElementById('login-email').value = 'budi@email.com';
-            document.getElementById('login-pass').value = 'user123';
-        }
-
-        function handleLogin(event) {
-            event.preventDefault();
-            const email = document.getElementById('login-email').value.trim().toLowerCase();
-            const pass = document.getElementById('login-pass').value;
-
-            const user = state.users.find(u => u.email.toLowerCase() === email && u.password === pass);
-            if (!user) {
-                alert('Email atau password tidak sesuai. Gunakan tombol Demo Pelanggan (Budi) atau Demo Admin (Pak Joko).');
-                return;
-            }
-
-            state.currentUser = user;
-            saveState();
-            switchView('dashboard');
-        }
-
-        function handleRegister(event) {
-            event.preventDefault();
-            const name = document.getElementById('reg-name').value.trim();
-            const email = document.getElementById('reg-email').value.trim().toLowerCase();
-            const phone = document.getElementById('reg-phone').value.trim();
-            const password = document.getElementById('reg-pass').value;
-
-            if (state.users.some(u => u.email.toLowerCase() === email)) {
-                alert('Email tersebut sudah terdaftar. Silakan gunakan email lain.');
-                return;
-            }
-
-            const newUser = {
-                id: 'usr-' + Date.now(),
-                name,
-                email,
-                phone,
-                password,
-                role: 'customer',
-                vehicles: []
-            };
-
-            state.users.push(newUser);
-            state.currentUser = newUser;
-            saveState();
-            addNotification('Akun Baru Terdaftar', `Selamat datang di PitStop Tasya service, ${name}!`);
-            switchView('profile');
-        }
-
-        function handleLogout() {
-            state.currentUser = null;
-            toggleMobileMenu(false);
-            saveState();
-            switchView('login');
-        }
-
-        function getVisibleBookings() {
-            if (!state.currentUser) return [];
-            if (state.currentUser.role === 'admin') return state.bookings;
-            return state.bookings.filter(b => b.userId === state.currentUser.id);
-        }
-
-        function getStatusBadgeClass(status) {
-            switch (status) {
-                case 'Selesai':
-                case 'Lunas':
-                    return 'bg-emerald-100 text-emerald-700 border border-emerald-200';
-                case 'Diproses':
-                    return 'bg-blue-100 text-blue-700 border border-blue-200';
-                case 'Menunggu':
-                case 'Belum Lunas':
-                    return 'bg-amber-100 text-amber-700 border border-amber-200';
-                case 'Dibatalkan':
-                    return 'bg-rose-100 text-rose-700 border border-rose-200';
-                default:
-                    return 'bg-slate-100 text-slate-700 border border-slate-200';
+        function updateBookingStatus(id, newStatus) {
+            const target = bookings.find(b => b.id === id);
+            if (target) {
+                target.status = newStatus;
+                saveData();
+                render();
             }
         }
 
-        function renderNextServiceReminder(bookings, isAdmin) {
-            const card = document.getElementById('next-service-reminder-card');
-            if (!card) return;
-
-            const activeOrDone = bookings.filter(b => b.serviceStatus !== 'Dibatalkan');
-            if (activeOrDone.length === 0) {
-                card.innerHTML = `
-                    <div class="flex items-start gap-3.5">
-                        <div class="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-lg shrink-0">
-                            <i class="fa-solid fa-calendar-day"></i>
-                        </div>
-                        <div>
-                            <h3 class="font-bold text-slate-800 text-sm sm:text-base">Pengingat Servis Berkala Otomatis</h3>
-                            <p class="text-xs text-slate-500 mt-0.5">Buat jadwal booking pertama untuk mengaktifkan prediksi tanggal servis berikutnya secara otomatis.</p>
-                        </div>
-                    </div>
-                    <button onclick="switchView('booking')" class="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition shrink-0">
-                        Jadwalkan Sekarang
-                    </button>
-                `;
-                return;
-            }
-
-            const latest = activeOrDone[0];
-            const nextDate = latest.nextServiceDate || getNextServiceDate(latest.date, latest.serviceType);
-
-            card.innerHTML = `
-                <div class="flex items-start gap-3.5">
-                    <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg shrink-0">
-                        <i class="fa-solid fa-bell-concierge"></i>
-                    </div>
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h3 class="font-bold text-slate-800 text-sm sm:text-base">Prediksi Servis Berikutnya</h3>
-                            <span class="text-[11px] font-semibold bg-indigo-100 text-indigo-700 px-2.5 py-0.5 rounded-full">${formatDateIndo(nextDate)}</span>
-                        </div>
-                        <p class="text-xs text-slate-600 mt-1">
-                            ${isAdmin ? `Pelanggan <strong>${latest.customerName}</strong> &bull; ` : ''}Kendaraan <strong>${latest.vehicleName} (${latest.vehiclePlate})</strong> disarankan kembali melakukan perawatan berkala pada tanggal tersebut.
-                        </p>
-                    </div>
-                </div>
-                <button onclick="switchView('booking')" class="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition shrink-0">
-                    <i class="fa-solid fa-rotate mr-1"></i> Booking Ulang
-                </button>
-            `;
-        }
-
-        function renderDashboard() {
-            if (!state.currentUser) return;
-
-            const isAdmin = state.currentUser.role === 'admin';
-            const bookings = getVisibleBookings();
-
-            document.getElementById('dash-greeting-badge').textContent = isAdmin ? 'Panel Admin Bengkel' : 'Garasi & Jadwal Pelanggan';
-            document.getElementById('dash-title').textContent = `Halo, ${state.currentUser.name}!`;
-            document.getElementById('dash-subtitle').textContent = isAdmin
-                ? 'Pantau seluruh booking masuk, status pembayaran pelanggan, dan kelola antrean servis bengkel.'
-                : 'Atur jadwal servis kendaraan Anda, pantau status pengerjaan, dan selesaikan pembayaran dengan mudah.';
-
-            const paidBookings = bookings.filter(b => b.paymentStatus === 'Lunas');
-            const totalRevenue = paidBookings.reduce((sum, b) => sum + (b.price || 0), 0);
-            const activeCount = bookings.filter(b => b.serviceStatus === 'Diproses' || b.serviceStatus === 'Menunggu').length;
-            const doneCount = bookings.filter(b => b.serviceStatus === 'Selesai').length;
-
-            const statsContainer = document.getElementById('stats-grid-container');
-            statsContainer.innerHTML = `
-                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-100 flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold text-slate-400 uppercase">Total Transaksi</p>
-                        <p class="text-2xl font-bold text-slate-800 mt-1">${bookings.length}</p>
-                    </div>
-                    <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl">
-                        <i class="fa-solid fa-calendar-check"></i>
-                    </div>
-                </div>
-                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-100 flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold text-slate-400 uppercase">Servis Aktif / Menunggu</p>
-                        <p class="text-2xl font-bold text-amber-600 mt-1">${activeCount}</p>
-                    </div>
-                    <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl">
-                        <i class="fa-solid fa-screwdriver-wrench"></i>
-                    </div>
-                </div>
-                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-100 flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold text-slate-400 uppercase">Servis Selesai</p>
-                        <p class="text-2xl font-bold text-emerald-600 mt-1">${doneCount}</p>
-                    </div>
-                    <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">
-                        <i class="fa-solid fa-circle-check"></i>
-                    </div>
-                </div>
-                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-100 flex items-center justify-between">
-                    <div>
-                        <p class="text-xs font-semibold text-slate-400 uppercase">${isAdmin ? 'Pendapatan Lunas' : 'Total Pembayaran Lunas'}</p>
-                        <p class="text-xl font-bold text-slate-800 mt-1">${formatRupiah(totalRevenue)}</p>
-                    </div>
-                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl">
-                        <i class="fa-solid fa-wallet"></i>
-                    </div>
-                </div>
-            `;
-
-            renderNextServiceReminder(bookings, isAdmin);
-
-            const thead = document.getElementById('dashboard-table-head');
-            const tbody = document.getElementById('dashboard-booking-list');
-
-            thead.innerHTML = `
-                <th class="py-3 px-3">ID & Jadwal</th>
-                <th class="py-3 px-3">${isAdmin ? 'Pelanggan & Kendaraan' : 'Kendaraan & Paket'}</th>
-                <th class="py-3 px-3">Pembayaran</th>
-                <th class="py-3 px-3">Status & Estimasi</th>
-                <th class="py-3 px-3 text-right">Aksi</th>
-            `;
-
-            if (bookings.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="5" class="py-8 text-center text-slate-400">
-                            Belum ada data booking servis. Klik <strong>Booking Baru</strong> untuk membuat jadwal.
-                        </td>
-                    </tr>
-                `;
-                return;
-            }
-
-            tbody.innerHTML = bookings.map(b => {
-                const nextDate = b.nextServiceDate || getNextServiceDate(b.date, b.serviceType);
-                let actionHtml = '';
-                if (b.paymentStatus !== 'Lunas' && b.serviceStatus !== 'Dibatalkan') {
-                    actionHtml += `
-                        <button onclick="openPaymentModal('${b.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition mr-1">
-                            Bayar
-                        </button>
-                    `;
-                }
-
-                if (isAdmin && b.serviceStatus !== 'Dibatalkan') {
-                    actionHtml += `
-                        <select onchange="updateServiceStatus('${b.id}', this.value)" class="text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-slate-50 font-medium">
-                            <option value="Menunggu" ${b.serviceStatus === 'Menunggu' ? 'selected' : ''}>Menunggu</option>
-                            <option value="Diproses" ${b.serviceStatus === 'Diproses' ? 'selected' : ''}>Diproses</option>
-                            <option value="Selesai" ${b.serviceStatus === 'Selesai' ? 'selected' : ''}>Selesai</option>
-                            <option value="Dibatalkan" ${b.serviceStatus === 'Dibatalkan' ? 'selected' : ''}>Dibatalkan</option>
-                        </select>
-                    `;
-                } else if (!actionHtml) {
-                    actionHtml = `<span class="text-xs text-slate-400">-</span>`;
-                }
-
-                return `
-                    <tr class="hover:bg-slate-50/70 transition">
-                        <td class="py-3.5 px-3">
-                            <div class="font-semibold text-slate-800 text-xs">${b.id}</div>
-                            <div class="text-xs text-slate-500">${formatDateIndo(b.date)} &bull; ${b.time}</div>
-                        </td>
-                        <td class="py-3.5 px-3">
-                            <div class="font-semibold text-slate-800">${b.vehicleName} <span class="text-xs font-normal text-slate-500">(${b.vehiclePlate})</span></div>
-                            <div class="text-xs text-slate-500">${isAdmin ? b.customerName + ' &bull; ' : ''}${b.serviceType}</div>
-                        </td>
-                        <td class="py-3.5 px-3">
-                            <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full ${getStatusBadgeClass(b.paymentStatus)}">${b.paymentStatus}</span>
-                            <div class="text-xs font-semibold text-slate-700 mt-1">${formatRupiah(b.price)}</div>
-                        </td>
-                        <td class="py-3.5 px-3">
-                            <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full ${getStatusBadgeClass(b.serviceStatus)}">${b.serviceStatus}</span>
-                            <div class="text-[11px] text-indigo-600 font-medium mt-1">Next: ${formatDateIndo(nextDate)}</div>
-                        </td>
-                        <td class="py-3.5 px-3 text-right whitespace-nowrap">
-                            ${actionHtml}
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        }
-
-        function updateServiceStatus(bookingId, newStatus) {
-            const booking = state.bookings.find(b => b.id === bookingId);
-            if (!booking) return;
-
-            if (newStatus === 'Diproses' && booking.paymentStatus !== 'Lunas') {
-                alert('Peringatan: Pembayaran transaksi ini belum berstatus Lunas.');
-            }
-
-            booking.serviceStatus = newStatus;
-            saveState();
-            addNotification('Pembaruan Status Servis', `Status booking ${booking.id} (${booking.vehiclePlate}) diubah menjadi "${newStatus}".`);
-            renderDashboard();
-            renderReportsTable();
-        }
-
-        function updateBookingEstimationPreview() {
-            const box = document.getElementById('booking-estimation-preview');
-            if (!box) return;
-            const serviceType = document.getElementById('book-service-type')?.value || '';
-            const dateVal = document.getElementById('book-date')?.value || new Date().toISOString().split('T')[0];
-            const nextDate = getNextServiceDate(dateVal, serviceType);
-            const duration = getServiceDurationEstimate(serviceType);
-
-            box.innerHTML = `
-                <div>
-                    <span class="text-slate-500">Estimasi Durasi Pengerjaan:</span>
-                    <strong class="text-slate-800 ml-1">${duration}</strong>
-                </div>
-                <div>
-                    <span class="text-slate-500">Prediksi Servis Berikutnya:</span>
-                    <strong class="text-blue-700 ml-1">${formatDateIndo(nextDate)}</strong>
-                </div>
-            `;
-        }
-
-        function populateBookingForm() {
-            const select = document.getElementById('book-vehicle');
-            const vehicles = state.currentUser?.vehicles || [];
-
-            if (vehicles.length === 0) {
-                select.innerHTML = `<option value="">Belum ada kendaraan — tambahkan di menu Profil / Kendaraan</option>`;
-            } else {
-                select.innerHTML = vehicles.map(v =>
-                    `<option value="${v.id}">${v.name} (${v.plate}) - ${v.year}</option>`
-                ).join('');
-            }
-
-            const dateInput = document.getElementById('book-date');
-            if (!dateInput.value) {
-                dateInput.value = new Date().toISOString().split('T')[0];
-            }
-            updateBookingEstimationPreview();
-        }
-
-        function handleCreateBooking(event) {
-            event.preventDefault();
-            if (!state.currentUser) return;
-
-            const vehicles = state.currentUser.vehicles || [];
-            if (vehicles.length === 0) {
-                alert('Silakan tambahkan minimal satu kendaraan di menu Profil / Kendaraan terlebih dahulu.');
-                switchView('profile');
-                return;
-            }
-
-            const vehicleId = document.getElementById('book-vehicle').value;
-            const vehicle = vehicles.find(v => v.id === vehicleId) || vehicles[0];
-            const serviceType = document.getElementById('book-service-type').value;
-            const price = extractPrice(serviceType);
-            const date = document.getElementById('book-date').value;
-            const nextServiceDate = getNextServiceDate(date, serviceType);
-            const time = document.getElementById('book-time').value;
-            const paymentMethod = document.querySelector('input[name="payment-method"]:checked')?.value || 'QRIS';
-            const notes = document.getElementById('book-notes').value.trim();
-
-            const newBooking = {
-                id: 'TRX-' + Date.now().toString().slice(-6),
-                userId: state.currentUser.id,
-                customerName: state.currentUser.name,
-                vehicleName: vehicle.name,
-                vehiclePlate: vehicle.plate,
-                serviceType,
-                price,
-                date,
-                nextServiceDate,
-                time,
-                paymentMethod,
-                paymentStatus: 'Belum Lunas',
-                serviceStatus: 'Menunggu',
-                notes: notes || '-'
-            };
-
-            state.bookings.unshift(newBooking);
-            saveState();
-            document.getElementById('booking-form').reset();
-            openPaymentModal(newBooking.id);
-        }
-
-        function openPaymentModal(bookingId) {
-            const booking = state.bookings.find(b => b.id === bookingId);
-            if (!booking) return;
-
-            state.pendingPaymentBookingId = bookingId;
-
-            document.getElementById('payment-details').innerHTML = `
-                <div class="flex justify-between"><span class="text-slate-500">No. Transaksi:</span> <span class="font-bold text-slate-800">${booking.id}</span></div>
-                <div class="flex justify-between"><span class="text-slate-500">Kendaraan:</span> <span class="font-semibold text-slate-800">${booking.vehicleName} (${booking.vehiclePlate})</span></div>
-                <div class="flex justify-between"><span class="text-slate-500">Paket Servis:</span> <span class="font-medium text-slate-700 text-right">${booking.serviceType}</span></div>
-                <div class="flex justify-between"><span class="text-slate-500">Metode Bayar:</span> <span class="font-semibold text-blue-600">${booking.paymentMethod}</span></div>
-                <div class="flex justify-between pt-2 border-t border-slate-200 text-base"><span class="font-bold text-slate-800">Total Tagihan:</span> <span class="font-bold text-emerald-600">${formatRupiah(booking.price)}</span></div>
-            `;
-
-            const visualBox = document.getElementById('payment-visual-box');
-            if (booking.paymentMethod === 'QRIS') {
-                visualBox.innerHTML = `
-                    <i class="fa-solid fa-qrcode text-5xl text-slate-800"></i>
-                    <p class="text-xs font-semibold text-slate-700">Scan QRIS PitStop Tasya service</p>
-                    <p class="text-[11px] text-slate-500">Simulasi pembayaran instan — klik Selesaikan Bayar</p>
-                `;
-            } else if (booking.paymentMethod === 'Transfer Bank') {
-                visualBox.innerHTML = `
-                    <p class="text-xs font-bold text-slate-700">Transfer ke BCA: <span class="font-mono text-blue-700">7890-1234-56</span></p>
-                    <p class="text-xs text-slate-600">a.n. PitStop Tasya service</p>
-                `;
-            } else {
-                visualBox.innerHTML = `
-                    <p class="text-xs font-semibold text-slate-700"><i class="fa-solid fa-store mr-1 text-emerald-600"></i> Pembayaran Kasir Bengkel</p>
-                    <p class="text-[11px] text-slate-500">Konfirmasi pembayaran untuk memulai antrean servis</p>
-                `;
-            }
-
-            document.getElementById('payment-modal').classList.remove('hidden');
-        }
-
-        function closePaymentModal() {
-            state.pendingPaymentBookingId = null;
-            document.getElementById('payment-modal').classList.add('hidden');
-            if (state.currentView === 'dashboard') renderDashboard();
-        }
-
-        function confirmPayment() {
-            const bookingId = state.pendingPaymentBookingId;
-            if (!bookingId) return;
-
-            const booking = state.bookings.find(b => b.id === bookingId);
-            if (!booking) return;
-
-            booking.paymentStatus = 'Lunas';
-            if (booking.serviceStatus === 'Menunggu') {
-                booking.serviceStatus = 'Diproses';
-            }
-
-            saveState();
-            const nextDate = booking.nextServiceDate || getNextServiceDate(booking.date, booking.serviceType);
-            addNotification(
-                'Pembayaran Berhasil',
-                `Transaksi ${booking.id} (${formatRupiah(booking.price)}) Lunas. Estimasi servis berikutnya: ${formatDateIndo(nextDate)}.`
-            );
-
-            closePaymentModal();
-            switchView('dashboard');
-        }
-
-        function resetReportFilter() {
-            document.getElementById('report-search').value = '';
-            document.getElementById('report-filter-status').value = 'ALL';
-            renderReportsTable();
-        }
-
-        function renderReportsTable() {
-            const bookings = getVisibleBookings();
-            const paidBookings = bookings.filter(b => b.paymentStatus === 'Lunas');
-            const totalPaid = paidBookings.reduce((sum, b) => sum + (b.price || 0), 0);
-            const avgPrice = paidBookings.length ? Math.round(totalPaid / paidBookings.length) : 0;
-
-            document.getElementById('report-month-income').textContent = formatRupiah(totalPaid);
-            document.getElementById('report-today-income').textContent = `${paidBookings.length} Transaksi`;
-            document.getElementById('report-avg-income').textContent = formatRupiah(avgPrice);
-
-            const query = (document.getElementById('report-search')?.value || '').trim().toLowerCase();
-            const statusFilter = document.getElementById('report-filter-status')?.value || 'ALL';
-
-            const filtered = bookings.filter(b => {
-                const matchesQuery = !query ||
-                    b.id.toLowerCase().includes(query) ||
-                    b.vehiclePlate.toLowerCase().includes(query) ||
-                    b.vehicleName.toLowerCase().includes(query) ||
-                    b.customerName.toLowerCase().includes(query);
-                const matchesStatus = statusFilter === 'ALL' || b.serviceStatus === statusFilter;
-                return matchesQuery && matchesStatus;
-            });
-
-            const tbody = document.getElementById('reports-table-body');
-            if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">Tidak ada data transaksi yang sesuai filter.</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = filtered.map(b => {
-                const nextDate = b.nextServiceDate || getNextServiceDate(b.date, b.serviceType);
-                return `
-                    <tr class="hover:bg-slate-50/70">
-                        <td class="py-3.5 px-4 font-semibold text-slate-800 text-xs">${b.id}</td>
-                        <td class="py-3.5 px-4 text-xs text-slate-600">${formatDateIndo(b.date)}<br><span class="text-slate-400">${b.time}</span></td>
-                        <td class="py-3.5 px-4">
-                            <div class="font-semibold text-slate-800">${b.vehicleName} (${b.vehiclePlate})</div>
-                            <div class="text-xs text-slate-500">${b.customerName}</div>
-                        </td>
-                        <td class="py-3.5 px-4">
-                            <div class="text-slate-700 text-xs">${b.serviceType}</div>
-                            <div class="font-bold text-slate-800 text-xs mt-0.5">${formatRupiah(b.price)}</div>
-                        </td>
-                        <td class="py-3.5 px-4 text-xs font-medium text-slate-700">${b.paymentMethod}</td>
-                        <td class="py-3.5 px-4 space-y-1">
-                            <div><span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${getStatusBadgeClass(b.paymentStatus)}">${b.paymentStatus}</span></div>
-                            <div><span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${getStatusBadgeClass(b.serviceStatus)}">${b.serviceStatus}</span></div>
-                            <div class="text-[11px] text-indigo-600 font-medium">Servis Berikutnya: ${formatDateIndo(nextDate)}</div>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        }
-
-        function renderProfile() {
-            if (!state.currentUser) return;
-
-            const u = state.currentUser;
-            const initials = u.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-
-            document.getElementById('profile-initials').textContent = initials || 'US';
-            document.getElementById('profile-name').textContent = u.name;
-            document.getElementById('profile-email').textContent = u.email;
-            document.getElementById('profile-phone').textContent = u.phone || '-';
-            document.getElementById('profile-role-badge').textContent = u.role === 'admin' ? 'Administrator Bengkel' : 'Pelanggan';
-
-            const container = document.getElementById('vehicle-list-container');
-            const vehicles = u.vehicles || [];
-
-            if (vehicles.length === 0) {
-                container.innerHTML = `
-                    <div class="col-span-full border border-dashed border-slate-300 rounded-2xl p-8 text-center text-slate-400 text-sm">
-                        Belum ada kendaraan di garasi. Klik <strong>Tambah Kendaraan</strong> untuk mendaftarkan mobil atau motor Anda.
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = vehicles.map(v => {
-                const vehicleBookings = state.bookings.filter(b => b.vehiclePlate === v.plate && b.serviceStatus !== 'Dibatalkan');
-                const lastBooking = vehicleBookings[0];
-                const nextServiceLabel = lastBooking
-                    ? `Servis berikutnya: ${formatDateIndo(lastBooking.nextServiceDate || getNextServiceDate(lastBooking.date, lastBooking.serviceType))}`
-                    : 'Belum ada riwayat servis';
-
-                return `
-                    <div class="border border-slate-200 rounded-2xl p-4 flex items-start justify-between bg-slate-50/50 hover:border-blue-300 transition">
-                        <div class="flex items-start gap-3">
-                            <div class="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center text-lg mt-0.5 shrink-0">
-                                <i class="fa-solid ${v.type === 'Motor' ? 'fa-motorcycle' : 'fa-car'}"></i>
-                            </div>
-                            <div>
-                                <div class="font-bold text-slate-800">${v.name}</div>
-                                <div class="text-xs font-semibold text-blue-600 mt-0.5">${v.plate}</div>
-                                <div class="text-xs text-slate-500 mt-1">${v.type} &bull; Tahun ${v.year}</div>
-                                <div class="text-[11px] font-medium text-indigo-600 mt-1.5">
-                                    <i class="fa-regular fa-calendar-check mr-1"></i>${nextServiceLabel}
-                                </div>
-                            </div>
-                        </div>
-                        <button onclick="deleteVehicle('${v.id}')" title="Hapus Kendaraan" class="text-slate-400 hover:text-rose-600 text-xs p-1.5 transition">
-                            <i class="fa-solid fa-trash"></i>
-                        </button>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function openAddVehicleModal() {
-            document.getElementById('add-vehicle-modal').classList.remove('hidden');
-        }
-
-        function closeAddVehicleModal() {
-            document.getElementById('add-vehicle-modal').classList.add('hidden');
-        }
-
-        function handleAddNewVehicle(event) {
-            event.preventDefault();
-            if (!state.currentUser) return;
-
-            const name = document.getElementById('new-v-name').value.trim();
-            const plate = document.getElementById('new-v-plate').value.trim().toUpperCase();
-            const year = parseInt(document.getElementById('new-v-year').value, 10);
-            const type = document.getElementById('new-v-type').value;
-
-            const newVehicle = {
-                id: 'v-' + Date.now(),
-                name,
-                plate,
-                year,
-                type
-            };
-
-            if (!state.currentUser.vehicles) state.currentUser.vehicles = [];
-            state.currentUser.vehicles.push(newVehicle);
-
-            const userIdx = state.users.findIndex(u => u.id === state.currentUser.id);
-            if (userIdx !== -1) {
-                state.users[userIdx].vehicles = [...state.currentUser.vehicles];
-            }
-
-            saveState();
-            event.target.reset();
-            closeAddVehicleModal();
-            renderProfile();
-            populateBookingForm();
-        }
-
-        function deleteVehicle(vehicleId) {
-            if (!state.currentUser || !state.currentUser.vehicles) return;
-            state.currentUser.vehicles = state.currentUser.vehicles.filter(v => v.id !== vehicleId);
-
-            const userIdx = state.users.findIndex(u => u.id === state.currentUser.id);
-            if (userIdx !== -1) {
-                state.users[userIdx].vehicles = [...state.currentUser.vehicles];
-            }
-
-            saveState();
-            renderProfile();
-            populateBookingForm();
-        }
-
-        function toggleNotificationModal() {
-            const modal = document.getElementById('notification-modal');
-            modal.classList.toggle('hidden');
-            renderNotifications();
-        }
-
-        function markAllNotificationsRead() {
-            state.notifications.forEach(n => { n.read = true; });
-            saveState();
-            renderNotifications();
-        }
-
-        function renderNotifications() {
-            const unreadCount = state.notifications.filter(n => !n.read).length;
-            const badge = document.getElementById('notif-badge');
-            if (unreadCount > 0) {
-                badge.textContent = unreadCount;
-                badge.classList.remove('hidden');
-            } else {
-                badge.classList.add('hidden');
-            }
-
-            const sidebarList = document.getElementById('sidebar-notification-list');
-            const fullList = document.getElementById('full-notification-list');
-
-            if (state.notifications.length === 0) {
-                const emptyHtml = `<p class="text-xs text-slate-400 text-center py-4">Belum ada notifikasi.</p>`;
-                if (sidebarList) sidebarList.innerHTML = emptyHtml;
-                if (fullList) fullList.innerHTML = emptyHtml;
-                return;
-            }
-
-            if (sidebarList) {
-                sidebarList.innerHTML = state.notifications.slice(0, 4).map(n => `
-                    <div class="p-3 rounded-xl border ${n.read ? 'bg-slate-50/60 border-slate-100' : 'bg-blue-50/60 border-blue-100'} space-y-1">
-                        <div class="flex justify-between items-start gap-2">
-                            <span class="text-xs font-bold text-slate-800">${n.title}</span>
-                            <span class="text-[10px] text-slate-400 whitespace-nowrap">${n.time}</span>
-                        </div>
-                        <p class="text-xs text-slate-600 leading-relaxed">${n.message}</p>
-                    </div>
-                `).join('');
-            }
-
-            if (fullList) {
-                fullList.innerHTML = state.notifications.map(n => `
-                    <div class="p-3.5 rounded-xl border ${n.read ? 'bg-slate-50 border-slate-100' : 'bg-blue-50/70 border-blue-200'} space-y-1">
-                        <div class="flex justify-between items-start gap-2">
-                            <span class="text-xs font-bold text-slate-800">${n.title}</span>
-                            <span class="text-[10px] text-slate-400 whitespace-nowrap">${n.time}</span>
-                        </div>
-                        <p class="text-xs text-slate-600 leading-relaxed">${n.message}</p>
-                    </div>
-                `).join('');
-            }
-        }
-
-        document.addEventListener('DOMContentLoaded', () => {
-            loadState();
-            switchView(state.currentView || (state.currentUser ? 'dashboard' : 'login'));
-        });
+        // Inisialisasi awal saat halaman dimuat
+        render();
     </script>
 </body>
 </html>
