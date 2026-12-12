@@ -100,9 +100,12 @@
                     <div class="text-center pt-2 border-t border-slate-100 space-y-2">
                         <p class="text-xs text-slate-500">Belum punya akun pelanggan?</p>
                         <button onclick="switchView('register')" class="text-blue-600 hover:text-blue-700 text-sm font-bold">Daftar Akun Baru (Register)</button>
-                        <div class="pt-2">
-                            <button onclick="fillAdminDemo()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium transition">
+                        <div class="pt-2 flex flex-wrap justify-center gap-2">
+                            <button type="button" onclick="fillAdminDemo()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium transition">
                                 <i class="fa-solid fa-shield-halved mr-1 text-blue-600"></i> Login sebagai Admin Demo (Pak Joko)
+                            </button>
+                            <button type="button" onclick="fillCustomerDemo()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-lg font-medium transition">
+                                <i class="fa-solid fa-user mr-1 text-emerald-600"></i> Login sebagai Pelanggan Demo (Budi)
                             </button>
                         </div>
                     </div>
@@ -528,7 +531,7 @@
         ];
 
         let notifications = JSON.parse(localStorage.getItem('bengkel_notifications')) || [
-            { id: 1, title: "Sistem Siap", desc: "Sistem booking servis kendaraan siap digunakan dengan validasi pembayaran otomatis.", time: "Baru saja", read: false }
+            { id: 1, title: "Sistem Siap", desc: "Sistem booking servis kendaraan siap digunakan dengan validasi pembayaran otomatis.", time: "Baru saja", read: false, targetRole: 'admin', recipientName: null }
         ];
 
         let pendingBookingData = null;
@@ -600,6 +603,11 @@
         function fillAdminDemo() {
             document.getElementById('login-email').value = 'admin@bengkel.com';
             document.getElementById('login-pass').value = 'admin';
+        }
+
+        function fillCustomerDemo() {
+            document.getElementById('login-email').value = 'budi@email.com';
+            document.getElementById('login-pass').value = 'password123';
         }
 
         function handleRegister(e) {
@@ -984,7 +992,18 @@
                 title: "Pembayaran & Booking Berhasil",
                 desc: `${bData.customer} membuat booking #${bData.id} (${bData.paymentMethod}). Dana masuk ke kas admin.`,
                 time: "Baru saja",
-                read: false
+                read: false,
+                targetRole: 'admin',
+                recipientName: null
+            });
+            notifications.unshift({
+                id: Date.now() + 1,
+                title: "Booking Servis Berhasil Dibuat",
+                desc: `Booking #${bData.id} untuk ${bData.vehicle} (${bData.date}, ${bData.time}) tercatat dengan status "${bData.status}".`,
+                time: "Baru saja",
+                read: false,
+                targetRole: 'customer',
+                recipientName: bData.customer
             });
             saveToLocalStorage();
             switchView('dashboard');
@@ -1001,8 +1020,28 @@
                     title: "Status Servis & Pendapatan Diperbarui",
                     desc: `Booking #${b.id} milik ${b.customer} diubah menjadi: ${newStatus}`,
                     time: "Baru saja",
-                    read: false
+                    read: false,
+                    targetRole: 'admin',
+                    recipientName: null
                 });
+
+                const customerTitle = newStatus === 'Selesai'
+                    ? "Perbaikan Kendaraan Selesai"
+                    : "Pembaruan Status Servis";
+                const customerDesc = newStatus === 'Selesai'
+                    ? `Servis #${b.id} untuk ${b.vehicle} telah selesai dikerjakan. Kendaraan Anda siap diambil.`
+                    : `Status booking #${b.id} (${b.vehicle}) kini menjadi: ${newStatus}.`;
+
+                notifications.unshift({
+                    id: Date.now() + 1,
+                    title: customerTitle,
+                    desc: customerDesc,
+                    time: "Baru saja",
+                    read: false,
+                    targetRole: 'customer',
+                    recipientName: b.customer
+                });
+
                 saveToLocalStorage();
                 renderDashboardData();
                 showToast(`Status #${b.id} diperbarui ke ${newStatus}`);
@@ -1130,6 +1169,16 @@
             showToast("Kendaraan dihapus.");
         }
 
+        function getUserNotifications() {
+            if (!currentUser) return [];
+            if (currentUser.role === 'admin') {
+                return notifications.filter(n => !n.targetRole || n.targetRole === 'admin');
+            }
+            return notifications.filter(
+                n => n.targetRole === 'customer' && (!n.recipientName || n.recipientName === currentUser.name)
+            );
+        }
+
         function toggleNotificationModal() {
             const modal = document.getElementById('notification-modal');
             modal.classList.toggle('hidden');
@@ -1139,19 +1188,24 @@
         function renderSidebarNotifications() {
             const list1 = document.getElementById('sidebar-notification-list');
             const list2 = document.getElementById('full-notification-list');
+            const visibleNotifs = getUserNotifications();
             
             let html = "";
-            notifications.forEach(n => {
-                html += `
-                    <div class="p-3 bg-slate-50 border border-slate-100 rounded-xl space-y-1">
-                        <div class="flex justify-between items-start">
-                            <span class="font-bold text-xs text-slate-800">${n.title}</span>
-                            <span class="text-[10px] text-slate-400">${n.time}</span>
+            if (visibleNotifs.length === 0) {
+                html = `<div class="p-3 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-400">Belum ada notifikasi untuk akun ini.</div>`;
+            } else {
+                visibleNotifs.forEach(n => {
+                    html += `
+                        <div class="p-3 bg-slate-50 border border-slate-100 rounded-xl space-y-1">
+                            <div class="flex justify-between items-start">
+                                <span class="font-bold text-xs text-slate-800">${n.title}</span>
+                                <span class="text-[10px] text-slate-400">${n.time}</span>
+                            </div>
+                            <p class="text-xs text-slate-600">${n.desc}</p>
                         </div>
-                        <p class="text-xs text-slate-600">${n.desc}</p>
-                    </div>
-                `;
-            });
+                    `;
+                });
+            }
 
             if(list1) list1.innerHTML = html;
             if(list2) list2.innerHTML = html;
@@ -1159,7 +1213,8 @@
         }
 
         function updateNotificationBadge() {
-            const unreadCount = notifications.filter(n => !n.read).length;
+            const visibleNotifs = getUserNotifications();
+            const unreadCount = visibleNotifs.filter(n => !n.read).length;
             const badge = document.getElementById('notif-badge');
             if(badge) {
                 badge.innerText = unreadCount;
@@ -1169,7 +1224,13 @@
         }
 
         function markAllNotificationsRead() {
-            notifications.forEach(n => n.read = true);
+            if (!currentUser) return;
+            notifications.forEach(n => {
+                const isMatch = currentUser.role === 'admin'
+                    ? (!n.targetRole || n.targetRole === 'admin')
+                    : (n.targetRole === 'customer' && (!n.recipientName || n.recipientName === currentUser.name));
+                if (isMatch) n.read = true;
+            });
             saveToLocalStorage();
             renderSidebarNotifications();
             showToast("Semua notifikasi ditandai telah dibaca.");
